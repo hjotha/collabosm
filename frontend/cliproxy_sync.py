@@ -56,6 +56,15 @@ def _render_colab_block(model_id: str | None, disabled: bool, base_url: str) -> 
     return "\n".join(lines) + "\n"
 
 
+def _indent_block(block: str, indent: str) -> str:
+    if not indent:
+        return block
+    return "".join(
+        f"{indent}{line}" if line.strip() else line
+        for line in block.splitlines(keepends=True)
+    )
+
+
 def _upsert_colab_provider(text: str, block: str) -> str:
     section_re = re.compile(r"(?m)^openai-compatibility:\s*\n")
     m = section_re.search(text)
@@ -68,13 +77,26 @@ def _upsert_colab_provider(text: str, block: str) -> str:
     sec_end = sec_start + next_top.start() if next_top else len(text)
     section = text[sec_start:sec_end]
 
-    item_re = re.compile(r"(?ms)^- name:\s*['\"]?colab['\"]?\s*\n.*?(?=^- name:|\Z)")
-    if item_re.search(section):
-        new_section = item_re.sub(block, section, count=1)
+    # The real config indents provider items ("  - name: colab"), while the
+    # synthetic test fixture uses column 0. Detect the existing indentation:
+    # prepending a 0-indent colab block to a 2-indent section makes YAML parse
+    # every other provider as a model of colab (qwen57/opencode-go disappear
+    # from the menu). Keep the section's own indentation.
+    colab_match = re.search(r"(?m)^([ \t]*)- name:\s*['\"]?colab['\"]?\s*$", section)
+    first_item = re.search(r"(?m)^([ \t]*)- name:", section)
+    item_indent = (colab_match or first_item).group(1) if (colab_match or first_item) else ""
+    indented_block = _indent_block(block, item_indent)
+
+    if colab_match:
+        item_re = re.compile(
+            r"(?ms)^" + re.escape(item_indent) + r"- name:\s*['\"]?colab['\"]?\s*\n"
+            r".*?(?=^" + re.escape(item_indent) + r"- name:|\Z)"
+        )
+        new_section = item_re.sub(lambda _match: indented_block, section, count=1)
     else:
         if section and not section.endswith("\n"):
             section += "\n"
-        new_section = block + section
+        new_section = indented_block + section
 
     return text[:sec_start] + new_section + text[sec_end:]
 
