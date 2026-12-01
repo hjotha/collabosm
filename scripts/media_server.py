@@ -26,6 +26,13 @@ PROFILES = {
     "framepack": ("video", 640, 384, 91, 25, 30),
     "pika": ("video", 848, 480, None, 6, 24),
 }
+# Keep each preset within the default recipe's pixel and frame budgets.
+MEDIA_SETTINGS = {
+    "sd-turbo": {"size": ("640x360", "360x640", "384x384")},
+    "z-image": {"size": ("1024x576", "576x1024", "768x768")},
+    "wan21": {"size": ("480x272", "272x480", "368x368"), "seconds": ("1",)},
+    "wan22": {"size": ("432x768", "576x576"), "seconds": ("1",)},
+}
 FRAMEPACK_BASE = ("hunyuanvideo-community/HunyuanVideo", "e8c2aaa66fe3742a32c11a6766aecbf07c56e773")
 FRAMEPACK_VISION = ("lllyasviel/flux_redux_bfl", "45b801affc54ff2af4e5daf1b282e0921901db87")
 IMAGE_ROUTE = "/v1/images/generations"
@@ -114,6 +121,7 @@ class Media:
     def __init__(self, profile, model, recipe, gpu, generate, output):
         self.profile, self.model, self.recipe, self.gpu = profile, model, recipe, gpu
         self.kind, self.width, self.height, self.frames, self.steps, self.fps = PROFILES[profile]
+        self.settings = MEDIA_SETTINGS.get(profile, {})
         self.generate, self.output = generate, Path(output)
         self.lock = threading.Lock()
         self.jobs = {}
@@ -126,7 +134,7 @@ class Media:
                 "model": self.model, "recipe": self.recipe, "service": "collabosm",
                 "uptime_s": int(time.time() - self.started),
                 "media": {"kind": self.kind, "image_input": self.profile == "framepack",
-                          "width": self.width, "height": self.height},
+                          "width": self.width, "height": self.height, "settings": self.settings},
                 "dialects": [IMAGE_ROUTE if self.kind == "image" else VIDEO_ROUTE],
                 "activity": {"in_flight": int(self.in_flight), "last_request_at": self.last_request},
                 "machine": {"gpu": self.gpu},
@@ -157,11 +165,11 @@ class Media:
             self.in_flight = False
             self.last_request = time.time()
 
-    def run_video(self, job_id, prompt, seed, image):
+    def run_video(self, job_id, prompt, seed, image, width, height, frames):
         path = self.output / (job_id + ".mp4")
         started = time.monotonic()
         try:
-            self.generate(prompt, seed, image, path)
+            self.generate(prompt, seed, image, path, width, height, frames)
             if path.stat().st_size <= 0:
                 raise RuntimeError("empty MP4")
             self.finish(job_id, status="completed", seed=seed,
@@ -280,8 +288,17 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("model does not match the active recipe")
             if body.get("n", 1) != 1 or body.get("response_format", "b64_json") != "b64_json":
                 raise ValueError("Only one output is supported; images use b64_json")
-            if "size" in body and body["size"] != f"{media.width}x{media.height}":
-                raise ValueError("size is fixed by the active recipe")
+            default_size = f"{media.width}x{media.height}"
+            size = body.get("size", default_size)
+            if size != default_size and size not in media.settings.get("size", ()):
+                raise ValueError("size is unsupported by the active recipe")
+            width, height = map(int, size.split("x"))
+            frames = media.frames
+            if "seconds" in body:
+                seconds = body["seconds"]
+                if type(seconds) is not int or str(seconds) not in media.settings.get("seconds", ()):
+                    raise ValueError("seconds is unsupported by the active recipe")
+                frames = seconds * media.fps + 1
             seed = body.get("seed", secrets.randbelow(2 ** 31))
             if type(seed) is not int or not 0 <= seed < 2 ** 31:
                 raise ValueError("seed must be an integer from 0 to 2147483647")
@@ -297,12 +314,12 @@ class Handler(BaseHTTPRequestHandler):
         if job is None:
             return self.error(409, "A generation is already in progress")
         if video:
-            threading.Thread(target=media.run_video, args=(job["id"], prompt, seed, image),
+            threading.Thread(target=media.run_video, args=(job["id"], prompt, seed, image, width, height, frames),
                              daemon=True).start()
             return self.reply(202, job)
         started = time.monotonic()
         try:
-            png = media.generate(prompt, seed, None, None)
+            png = media.generate(prompt, seed, None, None, width, height, frames)
         except Exception:
             traceback.print_exc()
             return self.error(500, "Image generation failed. See serve.log.")
@@ -318,7 +335,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def generator(profile, model_dir):
     if profile == "pika":
-        def pika(prompt, seed, image, path):
+        def pika(prompt, seed, _image, path, _width, _height, _frames):
             with tempfile.TemporaryDirectory(prefix="pika-", dir=path.parent) as tmp:
                 prompt_path = Path(tmp) / "prompt.txt"
                 prompt_path.write_text(prompt, encoding="utf-8")
@@ -338,9 +355,9 @@ def generator(profile, model_dir):
     from diffusers.utils import export_to_video
 
     pipe = load_pipeline(profile, model_dir)
-    kind, width, height, frames, steps, fps = PROFILES[profile]
+    kind, _, _, _, steps, fps = PROFILES[profile]
 
-    def generate(prompt, seed, image, path):
+    def generate(prompt, seed, image, path, width, height, frames):
         options = {"prompt": prompt, "generator": torch.Generator().manual_seed(seed),
                    "width": width, "height": height, "num_inference_steps": steps}
         with torch.inference_mode():
