@@ -937,6 +937,7 @@
    "env": {
     "LLAMA_FILE": "Swift-1.5-Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf",
     "LLAMA_CONTEXT": 200704,
+    "LLAMA_REASONING_EFFORT": "xhigh",
     "BEELLAMA_ZIP_URL": "https://huggingface.co/hjotha/beellama-t4-cuda/resolve/main/beellama-t4-cuda.zip",
     "LLAMA_HF_THREADS": 16,
     "LLAMA_HF_CHUNK_MB": 8,

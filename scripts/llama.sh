@@ -233,7 +233,7 @@ temp = 1.0
 top-p = 0.95
 top-k = 20
 min-p = 0.05
-reasoning-effort = low
+reasoning-effort = $LLAMA_REASONING_EFFORT
 
 kvarn-window-chunk = 4096
 cuda-graph-recovery-headroom-mb = 18
@@ -256,7 +256,7 @@ load-on-startup = true
 no-warmup = true
 slot-save-auto = true
 slot-save-block = 256
-reasoning-effort = low
+reasoning-effort = $LLAMA_REASONING_EFFORT
 
 spec-type = ${LLAMA_SPEC_TYPE:-draft-mtp}
 spec-dm-controller = off
@@ -392,7 +392,7 @@ llama_start() {
     --top-p 0.95 \
     --top-k 20 \
     --min-p 0.05 \
-    --reasoning-effort low \
+    --reasoning-effort "$LLAMA_REASONING_EFFORT" \
     --kvarn-window-chunk 4096 \
     --cuda-graph-recovery-headroom-mb 18 \
     --ovf-packed-view \

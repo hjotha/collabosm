@@ -59,6 +59,11 @@ wait "$!"
                                    check=True, capture_output=True, text=True, timeout=5)
                     ini = (root / "vm/t4-production.ini").read_text().splitlines()
                     flags = (root / "flags").read_text().splitlines()
+                    effort = "xhigh" if row["id"] == t4["id"] else "low"
+                    self.assertEqual(env["LLAMA_REASONING_EFFORT"], effort)
+                    self.assertEqual([line for line in ini if line.startswith("reasoning-effort = ")],
+                                     [f"reasoning-effort = {effort}"] * 2)
+                    self.assertEqual(flags[flags.index("--reasoning-effort") + 1], effort)
                     for tier, ctx, draft in (("s", "TIER_S_CTX", "LLAMA_MTP_DRAFT"),
                                               ("m", "TIER_M_CTX", "LLAMA_MTP_DRAFT"),
                                               ("l", "LLAMA_CONTEXT", "LLAMA_MTP_DRAFT_L")):
