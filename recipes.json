@@ -176,6 +176,22 @@
  ],
  "models": [
   {
+   "id": "qwen38-27b-q6k",
+   "name": "Qwen3.8-27B",
+   "short": "GGUF Q6_K",
+   "params": "27B dense, hybrid DeltaNet",
+   "quant": "GGUF Q6_K with Q8_0 Q/K/V",
+   "engine": "llama",
+   "repo": "Frosty40/Qwen3.8-27B-GGUF",
+   "revision": "20ce5c8059c75f4d5c91971e1a2e8efa738ee783",
+   "dir": "/content/collabosm-llama/model-qwen38-q6k",
+   "served_id": "qwen3.8-27b-q6k",
+   "native_ctx": 262144,
+   "vision": false,
+   "mtp": false,
+   "bytes": 22732646784
+  },
+  {
    "id": "sd-turbo",
    "name": "SD Turbo",
    "short": "PNG · 512×512",
@@ -422,6 +438,50 @@
   }
  ],
  "recipes": [
+  {
+   "id": "a100-40g/qwen38-27b-q6k",
+   "gpu": "a100-40g",
+   "model": "qwen38-27b-q6k",
+   "status": "unmeasured",
+   "eta_min": 10,
+   "env": {
+    "LLAMA_FILE": "Qwen3.8-27B-Q6_K-QKV8.gguf",
+    "LLAMA_CONTEXT": 16384,
+    "TIER_S_CTX": 0,
+    "TIER_M_CTX": 0,
+    "LLAMA_KV_TYPE": "q8_0",
+    "LLAMA_SPEC_KV_TYPE": "q8_0",
+    "LLAMA_MTP_DRAFT": 0,
+    "LLAMA_MTP_DRAFT_L": 0,
+    "LLAMA_SPEC_TYPE": "none",
+    "LLAMA_STREAM_VRAM": 1,
+    "LLAMA_BATCH": 1024,
+    "LLAMA_UBATCH": 256,
+    "LLAMA_GPU_LAYERS": 99,
+    "LLAMA_ALIASES": "qwen3.8-27b-q6k",
+    "BEELLAMA_ZIP_URL": "https://github.com/hjotha/beellama.cpp/releases/download/collabosm-a100-8454da237/beellama-a100-cuda.zip",
+    "FALLBACK_ACCELERATORS": "",
+    "ASSIGN_RETRIES": 1,
+    "ASSIGN_RETRY_DELAY": 5
+   },
+   "facts": {
+    "weights": {
+     "v": 21.17,
+     "unit": "GiB",
+     "measured": true,
+     "src": "Hugging Face file metadata at pinned revision (22,732,646,784 bytes)."
+    },
+    "context": {
+     "v": 16384,
+     "unit": "tokens",
+     "measured": false,
+     "src": "Initial recipe configuration; pending an A100 inference check."
+    }
+   },
+   "why": {
+    "en": "Higher-precision text-only preset for code review. No speculative draft or alternate accelerator; A100 runtime and throughput are not yet measured."
+   }
+  },
   {
    "id": "a100-40g/qwen38-27b",
    "gpu": "a100-40g",
