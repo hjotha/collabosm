@@ -442,18 +442,19 @@
    "id": "t4-free/gork-27b-iq3m",
    "gpu": "t4-free",
    "model": "gork-27b-iq3m",
-   "status": "verified",
+   "status": "unmeasured",
    "eta_min": 10,
    "env": {
     "LLAMA_FILE": "Gork-27b-Cybersecurity.i1-IQ3_M.gguf",
     "LLAMA_ALIASES": "gork-27b-iq3m",
     "NO_TUNNEL": "0",
+    "LLAMA_KV_TYPE": "kvarn3",
     "LLAMA_SPEC_KV_TYPE": "q8_0",
-    "LLAMA_CONTEXT": 163840,
+    "LLAMA_CONTEXT": 225280,
     "TIER_S_CTX": 0,
     "TIER_M_CTX": 0,
     "LLAMA_BATCH": 512,
-    "LLAMA_UBATCH": 128,
+    "LLAMA_UBATCH": 64,
     "LLAMA_SPEC_TYPE": "none",
     "LLAMA_MTP_DRAFT": 0,
     "LLAMA_MTP_DRAFT_L": 0,
@@ -473,9 +474,9 @@
      "src": "Hugging Face GGUF file metadata: 12,766,771,744 bytes."
     },
     "context": {
-     "v": 163840,
+     "v": 225280,
      "measured": false,
-     "src": "Estimated for T4: 17.5 KiB/token for KVarN4 over 16 attention layers. Moving from 8,192 to 163,840 adds 2,660 MiB, leaving 314 MiB of the 14,913 MiB effective budget for extra runtime allocations. Long prompts untested."
+     "src": "Estimated T4 KVarN3 cache body: 13.5 KiB/token, 2,970 MiB at 220 Ki tokens. The previous 174,848-token KVarN4 configuration had 36 MiB free with a 58,489-token prompt on T4 High-RAM. Microbatch reduced to 64 to limit temporary buffers. New configuration untested on GPU."
     },
     "vram_mib": {
      "v": 11939,
