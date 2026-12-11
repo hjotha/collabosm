@@ -1050,6 +1050,10 @@ class Control:
         env["WSL_UTF8"] = "1"        # wsl.exe otherwise prints UTF-16 for its own messages
         env["PYTHONIOENCODING"] = "utf-8"
         env["PYTHONUNBUFFERED"] = "1"   # every stage line as it happens, not at the end
+        # A recipe can select its transport even when the host defaults to SSH.
+        no_tunnel = (recipe.get("env") or {}).get("NO_TUNNEL")
+        if no_tunnel is not None:
+            env["NO_TUNNEL"] = str(no_tunnel)
         if high_mem:
             env["SHAPE"] = "hm"      # recipe.py's launch env uses setdefault, so this wins
         kwargs = {}

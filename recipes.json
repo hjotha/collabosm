@@ -176,6 +176,22 @@
  ],
  "models": [
   {
+   "id": "gork-27b-iq3m",
+   "name": "Gork 27B Cybersecurity",
+   "short": "GGUF IQ3_M",
+   "params": "27B",
+   "quant": "GGUF IQ3_M",
+   "engine": "llama",
+   "repo": "mradermacher/Gork-27b-Cybersecurity-i1-GGUF",
+   "revision": "5d31ffad1c7c8a8a0e961c32912f008baf944c0a",
+   "dir": "/content/collabosm-llama/gork-27b",
+   "served_id": "gork-27b-iq3m",
+   "native_ctx": 262144,
+   "vision": false,
+   "mtp": false,
+   "bytes": 12766771744
+  },
+  {
    "id": "sd-turbo",
    "name": "SD Turbo",
    "short": "PNG · 512×512",
@@ -422,6 +438,57 @@
   }
  ],
  "recipes": [
+  {
+   "id": "t4-free/gork-27b-iq3m",
+   "gpu": "t4-free",
+   "model": "gork-27b-iq3m",
+   "status": "verified",
+   "eta_min": 10,
+   "env": {
+    "LLAMA_FILE": "Gork-27b-Cybersecurity.i1-IQ3_M.gguf",
+    "LLAMA_ALIASES": "gork-27b-iq3m",
+    "NO_TUNNEL": "0",
+    "LLAMA_SPEC_KV_TYPE": "q8_0",
+    "LLAMA_CONTEXT": 163840,
+    "TIER_S_CTX": 0,
+    "TIER_M_CTX": 0,
+    "LLAMA_BATCH": 512,
+    "LLAMA_UBATCH": 128,
+    "LLAMA_SPEC_TYPE": "none",
+    "LLAMA_MTP_DRAFT": 0,
+    "LLAMA_MTP_DRAFT_L": 0,
+    "LLAMA_STREAM_VRAM": 1,
+    "LLAMA_HF_THREADS": 16,
+    "LLAMA_HF_CHUNK_MB": 8,
+    "LLAMA_HF_DISK_MODE": "background",
+    "BEELLAMA_ZIP_URL": "https://github.com/hjotha/beellama.cpp/releases/download/collabosm-t4-19f92e9/beellama-t4-cuda.zip",
+    "COLLABOSM_INITIAL_WAIT_S": 0,
+    "COLLABOSM_READINESS_CONTENTS": 1
+   },
+   "facts": {
+    "weights": {
+     "v": 11.89,
+     "unit": "GiB",
+     "measured": true,
+     "src": "Hugging Face GGUF file metadata: 12,766,771,744 bytes."
+    },
+    "context": {
+     "v": 163840,
+     "measured": false,
+     "src": "Estimated for T4: 17.5 KiB/token for KVarN4 over 16 attention layers. Moving from 8,192 to 163,840 adds 2,660 MiB, leaving 314 MiB of the 14,913 MiB effective budget for extra runtime allocations. Long prompts untested."
+    },
+    "vram_mib": {
+     "v": 11939,
+     "measured": true,
+     "src": "At 8,192 tokens only: nvidia-smi on the Colab Tesla T4 after /v1/models and before the first completion."
+    },
+    "eta_min": {
+     "v": 2.0,
+     "measured": true,
+     "src": "120.4 seconds from confirmed start to a connected CollabOSM proxy on the Tesla T4 on 2026-12-05. Chat completions took 7.0 seconds through the proxy and 14.3 seconds through Pi CLI via CLIProxyAPI. A direct request without credentials returned HTTP 401."
+    }
+   }
+  },
   {
    "id": "a100-40g/qwen38-27b",
    "gpu": "a100-40g",
