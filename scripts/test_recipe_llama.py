@@ -17,6 +17,19 @@ BASH = shutil.which("bash")
 
 @unittest.skipUnless(BASH and Path(BASH).parent.name.lower() != "windowsapps", "needs Bash")
 class LlamaRecipeTests(unittest.TestCase):
+    def test_gork_uses_swift_t4_preset(self):
+        rows = {r["id"]: r for r in recipe.flat(recipe.load())}
+        gork = rows["t4-free/gork-27b-iq3m"]
+        swift = rows["t4-free/swift-qwen38-iq3s"]
+        self.assertEqual(gork["eta_min"], swift["eta_min"])
+        self.assertEqual(gork["facts"]["context"]["v"], int(swift["env"]["LLAMA_CONTEXT"]))
+        self.assertFalse(gork["facts"]["context"]["measured"])
+        self.assertEqual(gork["env"]["LLAMA_ALIASES"], "gork-27b-iq3m")
+        for key in ("MTP", "LLAMA_CONTEXT", "TIER_S_CTX", "TIER_M_CTX", "LLAMA_BATCH",
+                    "LLAMA_UBATCH", "LLAMA_KV_TYPE", "LLAMA_MTP_DRAFT", "LLAMA_MTP_DRAFT_L",
+                    "LLAMA_MTP_P_MIN", "ASSIGN_RETRIES", "ASSIGN_RETRY_DELAY"):
+            self.assertEqual(gork["env"][key], swift["env"][key], key)
+
     def test_preview_matches_ini_and_launch_flags(self):
         reg = recipe.load()
         t4 = next(r for r in recipe.flat(reg) if r["id"] == "t4-free/swift-qwen38-iq3s")
@@ -59,7 +72,8 @@ wait "$!"
                                    check=True, capture_output=True, text=True, timeout=5)
                     ini = (root / "vm/t4-production.ini").read_text().splitlines()
                     flags = (root / "flags").read_text().splitlines()
-                    effort = "xhigh" if row["id"] == t4["id"] else "low"
+                    swift_or_gork = row["id"] in (t4["id"], "t4-free/gork-27b-iq3m")
+                    effort = "xhigh" if swift_or_gork else "low"
                     self.assertEqual(env["LLAMA_REASONING_EFFORT"], effort)
                     self.assertEqual([line for line in ini if line.startswith("reasoning-effort = ")],
                                      [f"reasoning-effort = {effort}"] * 2)
@@ -76,8 +90,12 @@ wait "$!"
                             name = f"{option}-{tier}"
                             self.assertIn(f"{name} = {env[key]}", ini)
                             self.assertEqual(flags[flags.index("--" + name) + 1], env[key])
-                    if row["id"] == t4["id"]:
+                    if swift_or_gork:
                         self.assertIn("--hf-stream-vram", flags)
+                        self.assertEqual(flags[flags.index("--spec-type") + 1], "draft-mtp")
+                        self.assertEqual(flags[flags.index("--spec-draft-type-k") + 1], "kvarn4")
+                        if row["id"] != t4["id"]:
+                            self.assertEqual(flags[flags.index("--gpu-layers") + 1], "62")
                         for option, value in (
                             ("--hf-download-threads", "16"),
                             ("--hf-stream-chunk-mb", "8"),
