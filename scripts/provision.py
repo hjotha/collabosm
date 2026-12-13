@@ -270,7 +270,9 @@ def cmd_up(a) -> int:
         beellama_zip = E.get("BEELLAMA_ZIP") or "beellama-t4-cuda.zip"
         if not os.path.isabs(beellama_zip):
             beellama_zip = os.path.join(HERE, os.pardir, "bin", beellama_zip)
-        if E.get("ENGINE") == "llama" and (not E.get("BEELLAMA_ZIP_URL") or E.get("BEELLAMA_UPLOAD") == "1") and os.path.isfile(beellama_zip):
+        if (E.get("ENGINE") == "llama" and not E.get("LLAMA_UPSTREAM_TAG")
+                and (not E.get("BEELLAMA_ZIP_URL") or E.get("BEELLAMA_UPLOAD") == "1")
+                and os.path.isfile(beellama_zip)):
             chunk_sz = 16 * 1024 * 1024
             say("uploading %s in 16 MiB chunks -> /content/beellama.zip" % os.path.basename(beellama_zip))
             with open(beellama_zip, "rb") as zfh:

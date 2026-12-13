@@ -113,12 +113,12 @@
    "shape": "st",
    "vram_gb": 24,
    "min_vram_gib": 21,
-   "cu_per_hour": 1.94,
+   "cu_per_hour": 2.73,
    "facts": {
     "cu_per_hour": {
-     "v": 1.94,
+     "v": 2.73,
      "measured": true,
-     "src": "Colab reported 1.94 CU/h with this L4 as the sole active assignment on the paid account, 2026-11-21."
+     "src": "Colab reported 2.73 CU/h in both Qwen4 runs with the standard L4 as the only paid assignment, 2026-12-13."
     }
    }
   },
@@ -372,6 +372,24 @@
    "ngram": true,
    "recurrent": true,
    "bytes": 83617662656
+  },
+  {
+   "id": "qwen4-35b-iq3xxs",
+   "name": "Qwen4-35B-A3B",
+   "short": "GSQ-RCO IQ3_XXS",
+   "params": "35B-A3B",
+   "quant": "GSQ-RCO IQ3_XXS",
+   "engine": "llama",
+   "repo": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
+   "revision": "5ad37d0645bfce69cab202c1077fad1243e25bed",
+   "dir": "/content/collabosm-llama/model-qwen4-35b",
+   "served_id": "qwen4-35b-a3b-iq3xxs",
+   "native_ctx": 1048576,
+   "vision": false,
+   "mtp": true,
+   "ngram": true,
+   "recurrent": true,
+   "bytes": 37298401760
   },
   {
    "id": "swift-qwen38-iq3s",
@@ -1040,6 +1058,64 @@
      "v": 2,
      "measured": true,
      "src": "Direct HF->VRAM streaming (--hf-stream-vram, 16 threads) on Colab Tesla T4 (60s-75s typical), 2026-11-16."
+    }
+   }
+  },
+  {
+   "id": "l4/qwen4-35b-iq3xxs",
+   "gpu": "l4",
+   "model": "qwen4-35b-iq3xxs",
+   "status": "experimental",
+   "eta_min": 5,
+   "env": {
+    "NO_TUNNEL": 0,
+    "LLAMA_UPSTREAM_TAG": "b13171",
+    "LLAMA_FILE": "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+    "LLAMA_EXTRA_FILES": "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf",
+    "LLAMA_SHARD": "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf",
+    "LLAMA_STREAM_VRAM": 0,
+    "LLAMA_CONTEXT": 675840,
+    "TIER_S_CTX": 0,
+    "TIER_M_CTX": 0,
+    "LLAMA_KV_TYPE": "q4_0",
+    "LLAMA_SPEC_KV_TYPE": "q4_0",
+    "LLAMA_BATCH": 1024,
+    "LLAMA_UBATCH": 32,
+    "LLAMA_MTP_DRAFT": 3,
+    "LLAMA_MTP_DRAFT_L": 3,
+    "LLAMA_MTP_P_MIN": 0.0,
+    "LLAMA_REASONING_EFFORT": "xhigh",
+    "LLAMA_TEMPERATURE": 1.0,
+    "LLAMA_TOP_P": 0.95,
+    "LLAMA_TOP_K": 20,
+    "LLAMA_MIN_P": 0.0,
+    "LLAMA_PRESENCE_PENALTY": 0.0,
+    "LLAMA_REPEAT_PENALTY": 1.0,
+    "COLLABOSM_INITIAL_WAIT_S": 0,
+    "COLLABOSM_READINESS_CONTENTS": 1,
+    "ASSIGN_RETRIES": 3,
+    "ASSIGN_RETRY_DELAY": 5
+   },
+   "facts": {
+    "context": {
+     "v": 675840,
+     "measured": true,
+     "src": "L4 b13171, 2026-12-13. MTP 3, q4_0, batch 1024/32. 674816 uncached input tokens plus 192 generated, with at least 524 MiB free. At 679936 the 8K probe fell below the 512 MiB reserve."
+    },
+    "vram_mib": {
+     "v": 22040,
+     "measured": true,
+     "src": "Peak across 10375 samples during the near-full L4 run."
+    },
+    "prefill_tps": {
+     "v": 325.59,
+     "measured": true,
+     "src": "L4, 674816 uncached tokens. The 8192-token probe at the same window measured 795.64 tokens/s."
+    },
+    "decode_tps": {
+     "v": 52.81,
+     "measured": true,
+     "src": "Greedy benchmark after 674816 tokens, 192 generated and 136/165 drafts accepted. The 8192-token probe measured 109.52 tokens/s. Agent sampling and the app tunnel were not benchmarked."
     }
    }
   },

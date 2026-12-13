@@ -17,6 +17,26 @@ BASH = shutil.which("bash")
 
 @unittest.skipUnless(BASH and Path(BASH).parent.name.lower() != "windowsapps", "needs Bash")
 class LlamaRecipeTests(unittest.TestCase):
+    def test_qwen4_l4_context_and_panel(self):
+        row = next(r for r in recipe.flat(recipe.load()) if r["id"] == "l4/qwen4-35b-iq3xxs")
+        self.assertTrue(row["runnable"])
+        self.assertEqual(row["served_id"], "qwen4-35b-a3b-iq3xxs")
+        self.assertEqual(row["facts"]["context"]["v"], 675840)
+        self.assertTrue(row["facts"]["context"]["measured"])
+        env = row["env"]
+        for key, value in {
+            "ACCELERATOR": "L4", "SHAPE": "st", "NO_TUNNEL": "0",
+            "LLAMA_UPSTREAM_TAG": "b13171", "LLAMA_CONTEXT": "675840",
+            "LLAMA_KV_TYPE": "q4_0", "LLAMA_SPEC_KV_TYPE": "q4_0",
+            "LLAMA_BATCH": "1024", "LLAMA_UBATCH": "32",
+            "TIER_S_CTX": "0", "TIER_M_CTX": "0", "LLAMA_MTP_DRAFT": "3",
+            "LLAMA_MTP_DRAFT_L": "3", "LLAMA_MTP_P_MIN": "0.0",
+            "LLAMA_REASONING_EFFORT": "xhigh",
+        }.items():
+            self.assertEqual(env[key], value, key)
+        self.assertEqual(env["LLAMA_SHARD"], env["LLAMA_EXTRA_FILES"])
+        self.assertEqual(env["MODEL_ID"], row["served_id"])
+
     def test_gork_uses_swift_t4_preset(self):
         rows = {r["id"]: r for r in recipe.flat(recipe.load())}
         gork = rows["t4-free/gork-27b-iq3m"]
@@ -56,6 +76,23 @@ class LlamaRecipeTests(unittest.TestCase):
                     continue
                 run_env = dict(os.environ, **env)
                 run_env.update(PORT="8090", KEY_FILE="key", LOG="log", LLAMA_STREAM_VRAM="1")
+                if env.get("LLAMA_UPSTREAM_TAG"):
+                    tag = env["LLAMA_UPSTREAM_TAG"]
+                    runtime = root / "vm" / ("upstream-" + tag)
+                    bindir = runtime / ("llama-" + tag)
+                    cudart = runtime / f"cudart-llama-{tag}-bin-ubuntu-cuda-12.8-x64"
+                    bindir.mkdir(parents=True)
+                    cudart.mkdir()
+                    (runtime / ".installed").touch()
+                    (bindir / "llama-server").touch()
+                    for lib in ("libcudart.so.12", "libcublas.so.12", "libcublasLt.so.12"):
+                        (cudart / lib).touch()
+                    run_env["MODEL_DIR"] = str(root / "vm" / "upstream-model")
+                    run_env["LD_LIBRARY_PATH"] = "/inherited"
+                    for name in (env["LLAMA_FILE"], env["LLAMA_SHARD"]):
+                        path = Path(run_env["MODEL_DIR"]) / name
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        path.touch()
                 mtp_path = None
                 if env.get("LLAMA_MTP_URL"):
                     run_env["MODEL_DIR"] = env["MODEL_DIR"] = str(root / "vm/model")
@@ -65,13 +102,56 @@ class LlamaRecipeTests(unittest.TestCase):
                 with self.subTest(recipe=row["id"]):
                     subprocess.run([BASH, "-euc", '''
 source ./llama.sh
-nohup() { printf '%s\\n' "$@" > flags; }
+nohup() { printf '%s\\n' "$@" > flags; printf '%s' "$LD_LIBRARY_PATH" > serve-path; }
 llama_start
 wait "$!"
 '''], cwd=root, env=run_env,
                                    check=True, capture_output=True, text=True, timeout=5)
-                    ini = (root / "vm/t4-production.ini").read_text().splitlines()
                     flags = (root / "flags").read_text().splitlines()
+                    if env.get("LLAMA_UPSTREAM_TAG"):
+                        self.assertEqual(flags[0], str((bindir / "llama-server").relative_to(root)))
+                        paths = [str(d.relative_to(root)) for d in (bindir, cudart)]
+                        paths += ["/usr/local/cuda/lib64", "/usr/lib64-nvidia", "/inherited"]
+                        self.assertEqual((root / "serve-path").read_text().split(":"), paths)
+                        # The bootstrap shell runs ldd independently of the serving shell.
+                        install = [BASH, "-euo", "pipefail", "-c", """
+source ./llama.sh
+status() { :; }
+ldd() { printf '%s' "$LD_LIBRARY_PATH" > install-path; }
+llama_install
+"""]
+                        subprocess.run(install, cwd=root, env=run_env, check=True,
+                                       capture_output=True, text=True, timeout=5)
+                        self.assertEqual((root / "install-path").read_text().split(":"), paths)
+                        (cudart / "libcublasLt.so.12").unlink()
+                        failed = subprocess.run(install, cwd=root, env=run_env,
+                                                capture_output=True, text=True, timeout=5)
+                        self.assertNotEqual(failed.returncode, 0)
+                        self.assertIn("libcublasLt.so.12", failed.stderr)
+                        for option, value in {
+                            "--model": str(Path(run_env["MODEL_DIR"]) / env["LLAMA_FILE"]),
+                            "--shard": str(Path(run_env["MODEL_DIR"]) / env["LLAMA_SHARD"]),
+                            "--alias": env["MODEL_ID"],
+                            "--device": "CUDA0",
+                            "--ctx-size": env["LLAMA_CONTEXT"],
+                            "--batch-size": env["LLAMA_BATCH"],
+                            "--ubatch-size": env["LLAMA_UBATCH"],
+                            "--spec-type": "draft-mtp",
+                            "--spec-draft-n-max": env["LLAMA_MTP_DRAFT_L"],
+                            "--spec-draft-p-min": env["LLAMA_MTP_P_MIN"],
+                            "--spec-draft-type-k": env["LLAMA_SPEC_KV_TYPE"],
+                            "--spec-draft-type-v": env["LLAMA_SPEC_KV_TYPE"],
+                            "--reasoning-effort": "xhigh",
+                            "--temp": "1", "--top-p": "0.95", "--top-k": "20",
+                            "--min-p": "0.0", "--presence-penalty": "0.0", "--repeat-penalty": "1",
+                            "--cache-type-k": env["LLAMA_KV_TYPE"],
+                            "--cache-type-v": env["LLAMA_KV_TYPE"],
+                        }.items():
+                            self.assertEqual(flags[flags.index(option) + 1], value)
+                        self.assertNotIn("--ctx-size-l", flags)
+                        self.assertNotIn("--hf-stream-vram", flags)
+                        continue
+                    ini = (root / "vm/t4-production.ini").read_text().splitlines()
                     swift_or_gork = row["id"] in (t4["id"], "t4-free/gork-27b-iq3m")
                     effort = "xhigh" if swift_or_gork else "low"
                     self.assertEqual(env["LLAMA_REASONING_EFFORT"], effort)

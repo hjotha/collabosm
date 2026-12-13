@@ -1,5 +1,43 @@
 #!/usr/bin/env bash
-# T4 setup using the user's beellama.cpp fork with local KVarN4 tiers (no remote-attn).
+# Install and launch the selected llama.cpp runtime.
+
+llama_upstream_install() {
+  local runtime="$1" tag="$LLAMA_UPSTREAM_TAG" asset archive staging
+  local release="https://github.com/ggml-org/llama.cpp/releases/download/$tag"
+  if [ ! -f "$runtime/.installed" ]; then
+    staging=$(mktemp -d "${runtime}.XXXXXX") || return 1
+    for asset in "llama-$tag-bin-ubuntu-cuda-12.8-x64.tar.gz" "cudart-llama-$tag-bin-ubuntu-cuda-12.8-x64.tar.gz"; do
+      archive="$staging/$asset"
+      if ! curl -fsSL --retry 2 --connect-timeout 20 -o "$archive" "$release/$asset" ||
+         ! tar -xzf "$archive" -C "$staging"; then
+        rm -rf -- "$staging"
+        return 1
+      fi
+      rm -f -- "$archive"
+    done
+    touch "$staging/.installed" && mv -T "$staging" "$runtime" || return 1
+  fi
+}
+
+# bootstrap.sh and serve.sh are separate processes. The release unpacks cudart
+# and cuBLAS together, in a sibling of the directory containing llama-server.
+llama_library_path() {
+  local bin="$1" libs cudart lib
+  libs=$(dirname -- "$bin") || return 1
+  if [ -n "${LLAMA_UPSTREAM_TAG:-}" ]; then
+    cudart=$(find "$2" -maxdepth 4 -name libcudart.so.12 -print -quit) || return 1
+    if [ -z "$cudart" ]; then
+      echo "[llama] missing libcudart.so.12 under $2" >&2
+      return 1
+    fi
+    cudart=${cudart%/*}
+    for lib in libcudart.so.12 libcublas.so.12 libcublasLt.so.12; do
+      [ -r "$cudart/$lib" ] || { echo "[llama] missing $cudart/$lib" >&2; return 1; }
+    done
+    libs="$libs:$cudart"
+  fi
+  export LD_LIBRARY_PATH="$libs:/usr/local/cuda/lib64:/usr/lib64-nvidia${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+}
 
 # The optional MTP draft (--model-draft/-md) is a separate GGUF: it is not in the
 # target's repo, so it gets its own URL/SHA and lives beside the target's shards.
@@ -50,11 +88,17 @@ llama_mtp_download() {
 }
 
 llama_install() {
-  local base=/content/collabosm-llama bin
+  local base=/content/collabosm-llama bin runtime deps
   mkdir -p "$base/llama" "$base/slot-cache" "$MODEL_DIR" || return 1
   status "stage=runtime"
-  bin=$(find "$base/llama" -maxdepth 4 -type f -name llama-server -print -quit)
+  runtime="$base/llama"
+  if [ -n "${LLAMA_UPSTREAM_TAG:-}" ]; then
+    runtime="$base/upstream-$LLAMA_UPSTREAM_TAG"
+    llama_upstream_install "$runtime" || return 1
+  fi
+  bin=$(find "$runtime" -maxdepth 4 -type f -name llama-server -print -quit)
   if [ -z "$bin" ]; then
+    [ -z "${LLAMA_UPSTREAM_TAG:-}" ] || return 1
     if [ ! -f /content/beellama.zip ] && ls /content/beellama.zip.part* >/dev/null 2>&1; then
       cat /content/beellama.zip.part* > /content/beellama.zip && rm -f /content/beellama.zip.part*
     fi
@@ -87,9 +131,9 @@ PY
       return 1
     fi
   fi
-  export LD_LIBRARY_PATH="$(dirname "$bin"):/usr/local/cuda/lib64:/usr/lib64-nvidia:${LD_LIBRARY_PATH:-}"
-  if ldd "$bin" "$(dirname "$bin")/libggml-cuda.so" 2>&1 | grep -q 'not found'; then
-    ldd "$bin" "$(dirname "$bin")/libggml-cuda.so" 2>&1 | grep 'not found' >&2
+  llama_library_path "$bin" "$runtime" || return 1
+  if ! deps=$(ldd "$bin" "$(dirname "$bin")/libggml-cuda.so" 2>&1) || [[ "$deps" == *"not found"* ]]; then
+    printf '%s\n' "$deps" >&2
     return 1
   fi
   if [ -n "${LLAMA_MTP_URL:-}" ]; then
@@ -134,7 +178,7 @@ SNAP
   fi
   status "stage=weights"
   python - <<'PY' || return 1
-import concurrent.futures, os, urllib.request
+import concurrent.futures, os, sys, urllib.request
 from huggingface_hub import hf_hub_download, hf_hub_url
 
 repo = os.environ["MODEL_REPO"]
@@ -180,6 +224,16 @@ def parallel_download(fname) -> bool:
         list(ex.map(fetch, range(workers)))
     os.replace(part, dest)
     return True
+
+if os.environ.get("LLAMA_UPSTREAM_TAG"):
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        downloads = [
+            pool.submit(hf_hub_download, repo_id=repo, revision=rev, filename=fname, local_dir=dest_dir)
+            for fname in files
+        ]
+        for download in downloads:
+            print("[llama] cached", download.result(), flush=True)
+    sys.exit(0)
 
 for fname in files:
     try:
@@ -305,6 +359,10 @@ EOF
 llama_start() {
   local bin model_url model_path mtp_path=""
   local -a draft_args=()
+  if [ -n "${LLAMA_UPSTREAM_TAG:-}" ]; then
+    llama_upstream_start
+    return
+  fi
   bin=$(find /content/collabosm-llama/llama -maxdepth 4 -type f -name llama-server -print -quit)
   [ -n "$bin" ] || return 1
   if [ "${LLAMA_EXL3_DIR:-0}" = "1" ]; then
@@ -326,7 +384,7 @@ llama_start() {
     fi
     draft_args=(--model-draft "$mtp_path" --spec-draft-n-max "${LLAMA_MTP_DRAFT:-0}")
   fi
-  export LD_LIBRARY_PATH="$(dirname "$bin"):/usr/local/cuda/lib64:/usr/lib64-nvidia:${LD_LIBRARY_PATH:-}"
+  llama_library_path "$bin" || return 1
   llama_write_ini || return 1
   LLAMA_PROC='collabosm-llama/llama.*/llama-server'
   local stream_args=()
@@ -438,4 +496,35 @@ llama_start() {
     --host 127.0.0.1 \
     --port "$PORT" \
     --api-key-file "$KEY_FILE" > "$LOG" 2>&1 < /dev/null &
+}
+
+llama_upstream_start() {
+  local bin model_path="$MODEL_DIR/$LLAMA_FILE" runtime="/content/collabosm-llama/upstream-$LLAMA_UPSTREAM_TAG"
+  local -a args=()
+  bin=$(find "$runtime" -maxdepth 4 -type f -name llama-server -print -quit)
+  [ -n "$bin" ] && [ -f "$model_path" ] || return 1
+  if [ -n "${LLAMA_SHARD:-}" ]; then
+    [ -f "$MODEL_DIR/$LLAMA_SHARD" ] || return 1
+    args+=(--shard "$MODEL_DIR/$LLAMA_SHARD")
+  fi
+  if [ "${LLAMA_MTP_DRAFT:-0}" -gt 0 ]; then
+    args+=(--spec-type draft-mtp --spec-draft-n-max "$LLAMA_MTP_DRAFT"
+      --spec-draft-p-min "$LLAMA_MTP_P_MIN"
+      --spec-draft-type-k "${LLAMA_SPEC_KV_TYPE:-$LLAMA_KV_TYPE}"
+      --spec-draft-type-v "${LLAMA_SPEC_KV_TYPE:-$LLAMA_KV_TYPE}")
+  fi
+  # Qwen4 thinking defaults. Pi can override them per request when thinking is off.
+  if [ -n "${LLAMA_TEMPERATURE:-}" ]; then
+    args+=(--temp "$LLAMA_TEMPERATURE" --top-p "$LLAMA_TOP_P" --top-k "$LLAMA_TOP_K"
+      --min-p "$LLAMA_MIN_P" --presence-penalty "$LLAMA_PRESENCE_PENALTY"
+      --repeat-penalty "$LLAMA_REPEAT_PENALTY")
+  fi
+  llama_library_path "$bin" "$runtime" || return 1
+  LLAMA_PROC='collabosm-llama/upstream-.*/llama-server'
+  nohup "$bin" --model "$model_path" "${args[@]}" --alias "$MODEL_ID" \
+    --ctx-size "$LLAMA_CONTEXT" --parallel 1 --fit off --flash-attn on \
+    --device CUDA0 --gpu-layers 99 --cache-type-k "$LLAMA_KV_TYPE" --cache-type-v "$LLAMA_KV_TYPE" \
+    --batch-size "$LLAMA_BATCH" --ubatch-size "$LLAMA_UBATCH" --cache-ram 0 \
+    --jinja --reasoning-effort "$LLAMA_REASONING_EFFORT" --no-context-shift --metrics \
+    --host 127.0.0.1 --port "$PORT" --api-key-file "$KEY_FILE" > "$LOG" 2>&1 < /dev/null &
 }

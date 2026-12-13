@@ -37,7 +37,7 @@ chmod 600 "$KEY_FILE"
 for pid in $(pgrep -f 'bash /content/serve.sh' 2>/dev/null); do
   [ "$pid" = "$$" ] || kill "$pid" 2>/dev/null || true
 done
-pkill -f 'collabosm-llama/llama.*/llama-serve[r]' 2>/dev/null || true
+pkill -f 'collabosm-llama/(llama|upstream-).*/llama-serve[r]' 2>/dev/null || true
 pkill -f 'api_serve[r].py' 2>/dev/null || true
 pkill -f 'media_serve[r].py' 2>/dev/null || true
 pkill -f 'serve/serve[r].py --engine strata' 2>/dev/null || true
