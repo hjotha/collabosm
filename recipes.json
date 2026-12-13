@@ -466,13 +466,17 @@
     "LLAMA_FILE": "Gork-27b-Cybersecurity.i1-IQ3_M.gguf",
     "LLAMA_ALIASES": "gork-27b-iq3m",
     "NO_TUNNEL": "0",
-    "LLAMA_CONTEXT": 200704,
+    "LLAMA_CONTEXT": 131072,
+    "TIER_S_CTX": 131072,
+    "TIER_M_CTX": 131072,
+    "MTP": 0,
+    "LLAMA_SPEC_TYPE": "none",
+    "LLAMA_MTP_DRAFT": 0,
+    "LLAMA_MTP_DRAFT_L": 0,
     "LLAMA_REASONING_EFFORT": "xhigh",
     "LLAMA_GPU_LAYERS": 62,
     "BEELLAMA_ZIP_URL": "https://huggingface.co/hjotha/beellama-t4-cuda/resolve/main/beellama-t4-cuda.zip",
-    "LLAMA_HF_THREADS": 16,
-    "LLAMA_HF_CHUNK_MB": 8,
-    "LLAMA_HF_DISK_MODE": "background",
+    "LLAMA_STREAM_VRAM": 0,
     "COLLABOSM_INITIAL_WAIT_S": 0,
     "COLLABOSM_READINESS_CONTENTS": 1,
     "ASSIGN_RETRIES": 6,
@@ -486,9 +490,9 @@
      "src": "Hugging Face GGUF file metadata: 12,766,771,744 bytes."
     },
     "context": {
-     "v": 200704,
+     "v": 131072,
      "measured": false,
-     "src": "Swift T4 KVarN4 tiers with Gork's embedded MTP. Full offload ran out of memory at 179,200 tokens without MTP. Keeping the first four blocks on CPU saves about 694 MiB of weights. This preset is untested on GPU."
+     "src": "The running T4 VM resumed inference at this configured context with the full GGUF on disk and MTP disabled. A fresh launch with this preset has not been tested."
     },
     "vram_mib": {
      "v": 11939,

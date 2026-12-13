@@ -58,18 +58,13 @@ class LlamaRecipeTests(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 provision._beellama_zip(env)
 
-    def test_gork_uses_swift_t4_preset(self):
-        rows = {r["id"]: r for r in recipe.flat(recipe.load())}
-        gork = rows["t4-free/gork-27b-iq3m"]
-        swift = rows["t4-free/swift-qwen38-iq3s"]
-        self.assertEqual(gork["eta_min"], swift["eta_min"])
-        self.assertEqual(gork["facts"]["context"]["v"], int(swift["env"]["LLAMA_CONTEXT"]))
-        self.assertFalse(gork["facts"]["context"]["measured"])
-        self.assertEqual(gork["env"]["LLAMA_ALIASES"], "gork-27b-iq3m")
-        for key in ("MTP", "LLAMA_CONTEXT", "TIER_S_CTX", "TIER_M_CTX", "LLAMA_BATCH",
-                    "LLAMA_UBATCH", "LLAMA_KV_TYPE", "LLAMA_MTP_DRAFT", "LLAMA_MTP_DRAFT_L",
-                    "LLAMA_MTP_P_MIN", "ASSIGN_RETRIES", "ASSIGN_RETRY_DELAY"):
-            self.assertEqual(gork["env"][key], swift["env"][key], key)
+    def test_gork_t4_uses_full_gguf_and_disables_mtp(self):
+        env = recipe.launch_env(recipe.load(), "t4-free/gork-27b-iq3m")
+        for key in ("LLAMA_CONTEXT", "TIER_S_CTX", "TIER_M_CTX"):
+            self.assertEqual(env[key], "131072", key)
+        for key in ("MTP", "LLAMA_MTP_DRAFT", "LLAMA_MTP_DRAFT_L", "LLAMA_STREAM_VRAM"):
+            self.assertEqual(env[key], "0", key)
+        self.assertEqual(env["LLAMA_SPEC_TYPE"], "none")
 
     def test_preview_matches_ini_and_launch_flags(self):
         reg = recipe.load()
@@ -103,6 +98,12 @@ class LlamaRecipeTests(unittest.TestCase):
                     continue
                 run_env = dict(os.environ, **env)
                 run_env.update(PORT="8090", KEY_FILE="key", LOG="log", LLAMA_STREAM_VRAM="1")
+                if row["id"] == "t4-free/gork-27b-iq3m":
+                    run_env["LLAMA_STREAM_VRAM"] = env["LLAMA_STREAM_VRAM"]
+                    run_env["MODEL_DIR"] = str(root / "vm" / "gork-model")
+                    model = Path(run_env["MODEL_DIR"]) / env["LLAMA_FILE"]
+                    model.parent.mkdir(parents=True, exist_ok=True)
+                    model.touch()
                 if env.get("LLAMA_SHARD") and not env.get("LLAMA_UPSTREAM_TAG"):
                     run_env["MODEL_DIR"] = str(root / "vm" / "bee-model")
                     run_env["LLAMA_STREAM_VRAM"] = "0"
@@ -215,12 +216,15 @@ llama_install
                             name = f"{option}-{tier}"
                             self.assertIn(f"{name} = {env[key]}", ini)
                             self.assertEqual(flags[flags.index("--" + name) + 1], env[key])
-                    if swift_or_gork:
+                    if row["id"] == "t4-free/gork-27b-iq3m":
+                        self.assertNotIn("--hf-stream-vram", flags)
+                        self.assertIn("spec-type = none", ini)
+                        self.assertEqual(flags[flags.index("--spec-type") + 1], "none")
+                        self.assertEqual(flags[flags.index("--gpu-layers") + 1], "62")
+                    if row["id"] == t4["id"]:
                         self.assertIn("--hf-stream-vram", flags)
                         self.assertEqual(flags[flags.index("--spec-type") + 1], "draft-mtp")
                         self.assertEqual(flags[flags.index("--spec-draft-type-k") + 1], "kvarn4")
-                        if row["id"] != t4["id"]:
-                            self.assertEqual(flags[flags.index("--gpu-layers") + 1], "62")
                         for option, value in (
                             ("--hf-download-threads", "16"),
                             ("--hf-stream-chunk-mb", "8"),
@@ -248,7 +252,7 @@ llama_install
                         else:
                             self.assertNotIn("--hf-stream-vram", flags)
                     else:
-                        expected_model = f"{env['MODEL_DIR']}/{env['LLAMA_FILE']}"
+                        expected_model = f"{run_env['MODEL_DIR']}/{env['LLAMA_FILE']}"
                         self.assertIn(f"model = {expected_model}", ini)
                         self.assertEqual(flags[flags.index("--model") + 1], expected_model)
                     if mtp_path is not None:
