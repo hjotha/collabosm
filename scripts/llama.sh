@@ -225,7 +225,7 @@ def parallel_download(fname) -> bool:
     os.replace(part, dest)
     return True
 
-if os.environ.get("LLAMA_UPSTREAM_TAG"):
+if os.environ.get("LLAMA_UPSTREAM_TAG") or os.environ.get("LLAMA_SHARD"):
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
         downloads = [
             pool.submit(hf_hub_download, repo_id=repo, revision=rev, filename=fname, local_dir=dest_dir)
@@ -359,8 +359,8 @@ EOF
 llama_start() {
   local bin model_url model_path mtp_path=""
   local -a draft_args=()
-  if [ -n "${LLAMA_UPSTREAM_TAG:-}" ]; then
-    llama_upstream_start
+  if [ -n "${LLAMA_UPSTREAM_TAG:-}" ] || [ -n "${LLAMA_SHARD:-}" ]; then
+    llama_single_profile_start
     return
   fi
   bin=$(find /content/collabosm-llama/llama -maxdepth 4 -type f -name llama-server -print -quit)
@@ -498,14 +498,28 @@ llama_start() {
     --api-key-file "$KEY_FILE" > "$LOG" 2>&1 < /dev/null &
 }
 
-llama_upstream_start() {
-  local bin model_path="$MODEL_DIR/$LLAMA_FILE" runtime="/content/collabosm-llama/upstream-$LLAMA_UPSTREAM_TAG"
+llama_single_profile_start() {
+  local bin model_path="$MODEL_DIR/$LLAMA_FILE" runtime=/content/collabosm-llama/llama second
   local -a args=()
+  LLAMA_PROC='collabosm-llama/llama.*/llama-server'
+  if [ -n "${LLAMA_UPSTREAM_TAG:-}" ]; then
+    runtime="/content/collabosm-llama/upstream-$LLAMA_UPSTREAM_TAG"
+    LLAMA_PROC='collabosm-llama/upstream-.*/llama-server'
+  fi
   bin=$(find "$runtime" -maxdepth 4 -type f -name llama-server -print -quit)
   [ -n "$bin" ] && [ -f "$model_path" ] || return 1
   if [ -n "${LLAMA_SHARD:-}" ]; then
     [ -f "$MODEL_DIR/$LLAMA_SHARD" ] || return 1
-    args+=(--shard "$MODEL_DIR/$LLAMA_SHARD")
+    if [ -n "${LLAMA_UPSTREAM_TAG:-}" ]; then
+      args+=(--shard "$MODEL_DIR/$LLAMA_SHARD")
+    else
+      # BeeLlama discovers the n-gram shard by its numbered GGUF filename.
+      [[ "$model_path" == *-00001-of-00002.gguf ]] || return 1
+      second="${model_path%-00001-of-00002.gguf}-00002-of-00002.gguf"
+      [ "$second" -ef "$MODEL_DIR/$LLAMA_SHARD" ] ||
+        ln -srT -- "$MODEL_DIR/$LLAMA_SHARD" "$second" || return 1
+      args+=(--kvarn-window-chunk 4096 --reasoning-preserve)
+    fi
   fi
   if [ "${LLAMA_MTP_DRAFT:-0}" -gt 0 ]; then
     args+=(--spec-type draft-mtp --spec-draft-n-max "$LLAMA_MTP_DRAFT"
@@ -520,7 +534,6 @@ llama_upstream_start() {
       --repeat-penalty "$LLAMA_REPEAT_PENALTY")
   fi
   llama_library_path "$bin" "$runtime" || return 1
-  LLAMA_PROC='collabosm-llama/upstream-.*/llama-server'
   nohup "$bin" --model "$model_path" "${args[@]}" --alias "$MODEL_ID" \
     --ctx-size "$LLAMA_CONTEXT" --parallel 1 --fit off --flash-attn on \
     --device CUDA0 --gpu-layers 99 --cache-type-k "$LLAMA_KV_TYPE" --cache-type-v "$LLAMA_KV_TYPE" \

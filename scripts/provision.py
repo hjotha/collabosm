@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
 import io
 import os
 import re
@@ -180,6 +181,25 @@ def _minutes(x: float) -> str:
 
 # ---- up ---------------------------------------------------------------------------- #
 
+def _beellama_zip(env: dict) -> str | None:
+    """Resolve and verify pinned local builds before requesting a paid GPU."""
+    if env.get("ENGINE") != "llama" or env.get("LLAMA_UPSTREAM_TAG"):
+        return None
+    expected = env.get("BEELLAMA_ZIP_SHA256")
+    if not expected and env.get("BEELLAMA_ZIP_URL") and env.get("BEELLAMA_UPLOAD") != "1":
+        return None
+    name = env.get("BEELLAMA_ZIP") or "beellama-t4-cuda.zip"
+    path = os.path.join(HERE, os.pardir, "bin", name)
+    if not expected:
+        return path if os.path.isfile(path) else None
+    if not os.path.isfile(path) and not os.path.isabs(name):
+        path = os.path.join(os.path.expanduser("~"), ".collabosm", "bin", name)
+    with open(path, "rb") as fh:
+        if hashlib.file_digest(fh, "sha256").hexdigest() != expected:
+            raise ValueError("SHA-256 mismatch for %s" % path)
+    return path
+
+
 def cmd_up(a) -> int:
     session = a.session or os.environ.get("SESSION") or "collabosm"
     rid = a.recipe or os.environ.get("RECIPE") or registry.DEFAULT
@@ -221,6 +241,12 @@ def cmd_up(a) -> int:
             % (E.get("CACHE_SIZE") or "?", E.get("CACHE_QUANT") or "?", E.get("CPU_CACHE_GB") or "0",
                E.get("RECURRENT_CACHE_GB") or "?", E.get("NDT") or "?", E.get("GCS") or "?",
                E.get("VISION") or "0", E.get("YARN_FACTOR") or "0"))
+
+    try:
+        beellama_zip = _beellama_zip(E)
+    except (OSError, ValueError) as exc:
+        say("!! cannot use BeeLlama package: %s" % exc)
+        return 2
 
     # ---- 1. the box
     say("restoring/creating the %s box, shape %s (session: %s)" % (E["ACCELERATOR"], E["SHAPE"], session))
@@ -267,12 +293,7 @@ def cmd_up(a) -> int:
             say("  FAIL collabosm-kit.tar.gz (upload) - refusing to continue")
             return 1
         say("  ok   collabosm-kit.tar.gz")
-        beellama_zip = E.get("BEELLAMA_ZIP") or "beellama-t4-cuda.zip"
-        if not os.path.isabs(beellama_zip):
-            beellama_zip = os.path.join(HERE, os.pardir, "bin", beellama_zip)
-        if (E.get("ENGINE") == "llama" and not E.get("LLAMA_UPSTREAM_TAG")
-                and (not E.get("BEELLAMA_ZIP_URL") or E.get("BEELLAMA_UPLOAD") == "1")
-                and os.path.isfile(beellama_zip)):
+        if beellama_zip:
             chunk_sz = 16 * 1024 * 1024
             say("uploading %s in 16 MiB chunks -> /content/beellama.zip" % os.path.basename(beellama_zip))
             with open(beellama_zip, "rb") as zfh:
@@ -285,7 +306,11 @@ def cmd_up(a) -> int:
                     part_path = os.path.join(work, part_name)
                     with open(part_path, "wb") as pfh:
                         pfh.write(buf)
-                    rc, _ = colab(["upload", "-s", session, part_path, "/content/" + part_name], timeout=300)
+                    upload = ["upload", "-s", session, part_path, "/content/" + part_name]
+                    rc, _ = colab(upload, timeout=300)
+                    if rc != 0 and E.get("BEELLAMA_ZIP_SHA256"):
+                        say("retrying interrupted upload of %s" % part_name)
+                        rc, _ = colab(upload, timeout=300)
                     os.remove(part_path)
                     if rc != 0:
                         say("  FAIL %s (upload) - refusing to continue" % part_name)

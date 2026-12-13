@@ -1066,10 +1066,11 @@
    "gpu": "l4",
    "model": "qwen4-35b-iq3xxs",
    "status": "experimental",
-   "eta_min": 5,
+   "eta_min": 15,
    "env": {
     "NO_TUNNEL": 0,
-    "LLAMA_UPSTREAM_TAG": "b13171",
+    "BEELLAMA_ZIP": "beellama-l4-qwen4-c071c1429.zip",
+    "BEELLAMA_ZIP_SHA256": "e2132a4d6c48ae98ce2a4c26b793f74347776ed497ca095fbc008489792555ea",
     "LLAMA_FILE": "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
     "LLAMA_EXTRA_FILES": "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf",
     "LLAMA_SHARD": "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf",
@@ -1077,10 +1078,10 @@
     "LLAMA_CONTEXT": 675840,
     "TIER_S_CTX": 0,
     "TIER_M_CTX": 0,
-    "LLAMA_KV_TYPE": "q4_0",
-    "LLAMA_SPEC_KV_TYPE": "q4_0",
-    "LLAMA_BATCH": 1024,
-    "LLAMA_UBATCH": 32,
+    "LLAMA_KV_TYPE": "kvarn4",
+    "LLAMA_SPEC_KV_TYPE": "kvarn4",
+    "LLAMA_BATCH": 2048,
+    "LLAMA_UBATCH": 256,
     "LLAMA_MTP_DRAFT": 3,
     "LLAMA_MTP_DRAFT_L": 3,
     "LLAMA_MTP_P_MIN": 0.0,
@@ -1099,23 +1100,23 @@
    "facts": {
     "context": {
      "v": 675840,
-     "measured": true,
-     "src": "L4 b13171, 2026-12-13. MTP 3, q4_0, batch 1024/32. 674816 uncached input tokens plus 192 generated, with at least 524 MiB free. At 679936 the 8K probe fell below the 512 MiB reserve."
+     "measured": false,
+     "src": "L4, 2026-12-13. BeeLlama c071c1429 allocated 675840 tokens with KVarN4 for target and draft, MTP 3, batch 2048/256. The 2460 s client timeout interrupted prefill at 647936 of 674816 tokens. Near-full decode and the app tunnel were not verified."
     },
     "vram_mib": {
-     "v": 22040,
+     "v": 21762,
      "measured": true,
-     "src": "Peak across 10375 samples during the near-full L4 run."
+     "src": "Peak observed on L4. Minimum free VRAM was 802 MiB during the 8192-token run and the partial long prefill."
     },
     "prefill_tps": {
-     "v": 325.59,
+     "v": 565.16,
      "measured": true,
-     "src": "L4, 674816 uncached tokens. The 8192-token probe at the same window measured 795.64 tokens/s."
+     "src": "L4 with 8192 uncached tokens in the 675840-token window."
     },
     "decode_tps": {
-     "v": 52.81,
+     "v": 38.10,
      "measured": true,
-     "src": "Greedy benchmark after 674816 tokens, 192 generated and 136/165 drafts accepted. The 8192-token probe measured 109.52 tokens/s. Agent sampling and the app tunnel were not benchmarked."
+     "src": "L4, 192 tokens generated after 8192 tokens at temperature 1, top-p 0.95 and top-k 20. The separate 53-token code prompt yielded 54.52 tokens/s."
     }
    }
   },

@@ -1,4 +1,5 @@
 """Verify the recipe preview against the generated INI and llama-server arguments offline."""
+import hashlib
 import os
 import shutil
 import subprocess
@@ -6,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -22,13 +24,16 @@ class LlamaRecipeTests(unittest.TestCase):
         self.assertTrue(row["runnable"])
         self.assertEqual(row["served_id"], "qwen4-35b-a3b-iq3xxs")
         self.assertEqual(row["facts"]["context"]["v"], 675840)
-        self.assertTrue(row["facts"]["context"]["measured"])
+        self.assertFalse(row["facts"]["context"]["measured"])
+        self.assertEqual(row["facts"]["vram_mib"]["v"], 21762)
+        self.assertEqual(row["eta_min"], 15)
         env = row["env"]
+        self.assertNotIn("LLAMA_UPSTREAM_TAG", env)
         for key, value in {
             "ACCELERATOR": "L4", "SHAPE": "st", "NO_TUNNEL": "0",
-            "LLAMA_UPSTREAM_TAG": "b13171", "LLAMA_CONTEXT": "675840",
-            "LLAMA_KV_TYPE": "q4_0", "LLAMA_SPEC_KV_TYPE": "q4_0",
-            "LLAMA_BATCH": "1024", "LLAMA_UBATCH": "32",
+            "BEELLAMA_ZIP": "beellama-l4-qwen4-c071c1429.zip", "LLAMA_CONTEXT": "675840",
+            "LLAMA_KV_TYPE": "kvarn4", "LLAMA_SPEC_KV_TYPE": "kvarn4",
+            "LLAMA_BATCH": "2048", "LLAMA_UBATCH": "256", "LLAMA_STREAM_VRAM": "0",
             "TIER_S_CTX": "0", "TIER_M_CTX": "0", "LLAMA_MTP_DRAFT": "3",
             "LLAMA_MTP_DRAFT_L": "3", "LLAMA_MTP_P_MIN": "0.0",
             "LLAMA_REASONING_EFFORT": "xhigh",
@@ -36,6 +41,22 @@ class LlamaRecipeTests(unittest.TestCase):
             self.assertEqual(env[key], value, key)
         self.assertEqual(env["LLAMA_SHARD"], env["LLAMA_EXTRA_FILES"])
         self.assertEqual(env["MODEL_ID"], row["served_id"])
+
+    def test_qwen4_local_build_checked_before_allocation(self):
+        env = recipe.launch_env(recipe.load(), "l4/qwen4-35b-iq3xxs")
+        self.assertRegex(env["BEELLAMA_ZIP_SHA256"], r"^[a-f0-9]{64}$")
+        with tempfile.TemporaryDirectory() as work, patch.object(provision, "HERE", work + "/scripts"), \
+                patch.dict(os.environ, {"HOME": work, "USERPROFILE": work}):
+            archive = Path(work) / ".collabosm" / "bin" / env["BEELLAMA_ZIP"]
+            archive.parent.mkdir(parents=True)
+            archive.write_bytes(b"fixture")
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                provision._beellama_zip(env)
+            env["BEELLAMA_ZIP_SHA256"] = hashlib.sha256(b"fixture").hexdigest()
+            self.assertEqual(Path(provision._beellama_zip(env)), archive)
+            archive.unlink()
+            with self.assertRaises(FileNotFoundError):
+                provision._beellama_zip(env)
 
     def test_gork_uses_swift_t4_preset(self):
         rows = {r["id"]: r for r in recipe.flat(recipe.load())}
@@ -69,13 +90,26 @@ class LlamaRecipeTests(unittest.TestCase):
                                              encoding="utf-8", newline="\n")
             (root / "vm/llama").mkdir(parents=True)
             (root / "vm/llama/llama-server").touch()
-            for row in recipe.flat(reg):
+            rows = recipe.flat(reg)
+            # Keep coverage of the original upstream two-shard loader as well.
+            qwen = next(r for r in rows if r["id"] == "l4/qwen4-35b-iq3xxs")
+            upstream = dict(qwen["env"], LLAMA_UPSTREAM_TAG="b13171", LLAMA_KV_TYPE="q4_0",
+                            LLAMA_SPEC_KV_TYPE="q4_0")
+            rows.append(dict(qwen, id="upstream-control", env=upstream))
+            for row in rows:
                 env = row["env"]
                 if env["ENGINE"] != "llama":
                     self.assertNotIn("LLAMA_BATCH", env)
                     continue
                 run_env = dict(os.environ, **env)
                 run_env.update(PORT="8090", KEY_FILE="key", LOG="log", LLAMA_STREAM_VRAM="1")
+                if env.get("LLAMA_SHARD") and not env.get("LLAMA_UPSTREAM_TAG"):
+                    run_env["MODEL_DIR"] = str(root / "vm" / "bee-model")
+                    run_env["LLAMA_STREAM_VRAM"] = "0"
+                    for name in (env["LLAMA_FILE"], env["LLAMA_SHARD"]):
+                        path = Path(run_env["MODEL_DIR"]) / name
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        path.touch()
                 if env.get("LLAMA_UPSTREAM_TAG"):
                     tag = env["LLAMA_UPSTREAM_TAG"]
                     runtime = root / "vm" / ("upstream-" + tag)
@@ -128,9 +162,20 @@ llama_install
                                                 capture_output=True, text=True, timeout=5)
                         self.assertNotEqual(failed.returncode, 0)
                         self.assertIn("libcublasLt.so.12", failed.stderr)
+                        self.assertEqual(flags[flags.index("--shard") + 1],
+                                         str(Path(run_env["MODEL_DIR"]) / env["LLAMA_SHARD"]))
+                    elif env.get("LLAMA_SHARD"):
+                        self.assertEqual(flags[0], "vm/llama/llama-server")
+                        self.assertNotIn("--shard", flags)
+                        self.assertIn("--reasoning-preserve", flags)
+                        self.assertEqual(flags[flags.index("--kvarn-window-chunk") + 1], "4096")
+                        model = Path(run_env["MODEL_DIR"]) / env["LLAMA_FILE"]
+                        second = model.with_name(model.name.replace("-00001-", "-00002-"))
+                        self.assertTrue(second.is_symlink())
+                        self.assertTrue(second.samefile(model.parent / env["LLAMA_SHARD"]))
+                    if env.get("LLAMA_SHARD") or env.get("LLAMA_UPSTREAM_TAG"):
                         for option, value in {
                             "--model": str(Path(run_env["MODEL_DIR"]) / env["LLAMA_FILE"]),
-                            "--shard": str(Path(run_env["MODEL_DIR"]) / env["LLAMA_SHARD"]),
                             "--alias": env["MODEL_ID"],
                             "--device": "CUDA0",
                             "--ctx-size": env["LLAMA_CONTEXT"],
