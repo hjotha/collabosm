@@ -164,12 +164,12 @@
    "vram_gb": 32,
    "min_vram_gib": 0,
    "ram_gb": 173,
-   "cu_per_hour": 3.71,
+   "cu_per_hour": 7.1,
    "facts": {
     "cu_per_hour": {
-     "v": 3.71,
-     "measured": false,
-     "src": "Public Colab High-RAM observation: https://www.gkbrk.com/google-colab"
+     "v": 7.1,
+     "measured": true,
+     "src": "Colab ccu-info on 2026-12-13/14 reported 7.1 CU/h with a single V6E1 Standard assignment and zero before and after."
     }
    }
   }
@@ -1700,21 +1700,65 @@
    "eta_min": 15,
    "env": {
     "MASHBOX_VERSION": "0.1.15",
-    "MASHBOX_CONTEXT": 32768,
-    "CACHE_SIZE": 32768,
+    "MASHBOX_CONTEXT": 90112,
+    "CACHE_SIZE": 90112,
+    "MASHBOX_KV_CACHE": "int8",
+    "MASHBOX_CACHE_RAM_MIB": 0,
+    "MTP": 1,
+    "NDT": 3,
+    "COLAB_CLI_REQUEST_TIMEOUT": 300,
+    "HF_HUB_DOWNLOAD_TIMEOUT": 120,
     "CONCURRENCY": 1,
     "WAIT_MIN": 25,
     "COLLABOSM_READINESS_CONTENTS": 1
    },
+   "sampling": {
+    "plain": {
+     "temperature": 0.7,
+     "top_p": 0.8,
+     "top_k": 20,
+     "min_p": 0.0,
+     "presence_penalty": 1.5,
+     "repetition_penalty": 1.0
+    },
+    "thinking": {
+     "temperature": 1.0,
+     "top_p": 0.95,
+     "top_k": 20,
+     "min_p": 0.0,
+     "presence_penalty": 0.0,
+     "repetition_penalty": 1.0
+    }
+   },
    "why": {
-    "en": "Single-chip TPU recipe for text coding, with one 32K slot."
+    "en": "One 88K slot with INT8 KV and MTP 3. CollabOSM applies the plain and thinking defaults from MASHBOX 0.1.15 to omitted sampling fields. The TPU launcher and on-VM HTTP API passed. The full app tunnel was not tested with this preset."
    },
    "facts": {
     "weights": {
-     "v": 25.1,
+     "v": 25.09,
      "unit": "GiB",
-     "measured": false,
-     "src": "26.94 GB per MASHBOX model card"
+     "measured": true,
+     "src": "MASHBOX reported 26,939,821,056 device bytes for the BQ8_R target on a single TPU v6e-1."
+    },
+    "context": {
+     "v": 90112,
+     "measured": true,
+     "src": "2026-12-14, Colab V6E1. Generated 128 tokens after 89,984 input tokens at 40.36 tok/s. Both the engine and HTTP server retrieved an opening code after 90,080 input tokens. 98,304 also passed but had only 265.2 MiB free, below the 384 MiB reserve used for this 8,192-token sweep."
+    },
+    "vram_mib": {
+     "v": 31582.1,
+     "measured": true,
+     "src": "JAX peak HBM for 90,112 tokens with MTP 3 was 33,116,185,088 of 33,546,042,880 bytes, leaving 409.9 MiB."
+    },
+    "prefill_tps": {
+     "v": 2956.42,
+     "measured": true,
+     "src": "On-VM /v1/chat/completions, 90,080 uncached input tokens in 30.4693 seconds."
+    },
+    "decode_tps": {
+     "v": 71.43,
+     "measured": true,
+     "src": "Aggregate after first token for 8 sampled runs of 192 tokens each, 32 to 8,192 prompt tokens, two seeds, plain and thinking. At a fixed 81,920 context, MTP off/1/2/3 scored 40.27/59.93/69.04/71.44 tok/s. Original 32K BF16 KV with MTP off scored 40.33 tok/s."
     }
    }
   },

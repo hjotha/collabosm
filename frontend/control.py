@@ -934,6 +934,14 @@ class Control:
 
     # ---- helpers the HTTP layer needs ------------------------------------ #
 
+    def generation_settings(self):
+        with self.lock:
+            if self.state["stage"] != "ready":
+                return None, None
+            selected = self.state.get("selected")
+            profiles = next((r.get("sampling") for r in RECIPES if r["id"] == selected), None)
+            return self.state["live_model"], profiles
+
     def backend_base(self):
         with self.lock:
             stage = self.state["stage"]

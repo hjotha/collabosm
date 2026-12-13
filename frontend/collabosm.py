@@ -104,6 +104,21 @@ NO_LIVE_SESSION = {
 }
 
 
+def apply_sampling(payload, path, profiles):
+    """Mirror MASHBOX's per-API thinking switch. CLI sampling flags only affect --prompt."""
+    if path == "/v1/responses":
+        effort = (payload.get("reasoning") or {}).get("effort")
+        thinking = effort not in (None, "none", "minimal")
+    elif path == "/v1/messages":
+        thinking = (payload.get("thinking") or {}).get("type") in ("enabled", "adaptive")
+    else:
+        kwargs = payload.get("chat_template_kwargs") or {}
+        thinking = kwargs.get("enable_thinking", payload.get("enable_thinking", False))
+    for key, value in profiles["thinking" if thinking else "plain"].items():
+        if payload.get(key) is None:
+            payload[key] = value
+
+
 class Meter:
     """Times one proxied turn from the bytes that pass through, in either dialect:
     /v1/chat/completions chunks, or /v1/responses events (what Codex and ModelDock
@@ -452,16 +467,20 @@ class Handler(BaseHTTPRequestHandler):
             threading.Thread(target=CONTROL.couple, args=("manual",), daemon=True).start()
             return self._json(200, {"ok": True, "code": "coupling"})
         if path.startswith("/v1") or path.startswith("/models"):
-            if path.endswith("/chat/completions") and raw:
+            chat = path.endswith("/chat/completions")
+            if raw and (chat or path in ("/v1/responses", "/v1/messages")):
                 try:
-                    payload = json.loads(raw)
-                    st = CONTROL.status()
-                    if st["stage"] == "ready":
-                        payload["model"] = st["live_model"]
-                    CONTROL.note_outgoing_model(payload.get("model"))
-                    CONTROL.touch()
-                    raw = json.dumps(payload).encode()
-                    self.log_message("model -> %r", payload.get("model"))
+                    model, profiles = CONTROL.generation_settings()
+                    if chat or profiles:
+                        payload = json.loads(raw)
+                        if chat and model:
+                            payload["model"] = model
+                        if profiles:
+                            apply_sampling(payload, path, profiles)
+                        CONTROL.note_outgoing_model(payload.get("model"))
+                        CONTROL.touch()
+                        raw = json.dumps(payload).encode()
+                        self.log_message("model -> %r", payload.get("model"))
                 except Exception as e:
                     self.log_message("model rewrite skipped: %r", e)
             return self._proxy(raw)

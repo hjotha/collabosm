@@ -19,8 +19,12 @@ PY
 }
 
 mashbox_start() {
-  nohup env JAX_PLATFORMS=tpu "$MASHBOX_VENV/bin/mashbox" run "$MODEL_ID" \
+  local drafts=0
+  if [[ "${MTP:-0}" == 1 ]]; then drafts="${NDT:-2}"; fi
+  nohup env JAX_PLATFORMS=tpu MASHBOX_KV_CACHE="${MASHBOX_KV_CACHE:-bf16}" \
+    "$MASHBOX_VENV/bin/mashbox" run "$MODEL_ID" \
     --host 127.0.0.1 --port "$PORT" --api-key-file "$KEY_FILE" \
     --ctx "$MASHBOX_CONTEXT" --slots 1 --tensor-parallel-size 1 \
+    --mtp "$drafts" --cache-ram "${MASHBOX_CACHE_RAM_MIB:-8192}" \
     > "$LOG" 2>&1 &
 }

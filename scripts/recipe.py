@@ -260,6 +260,7 @@ def flat(reg: dict) -> list:
             "quant": m.get("quant"), "short": m.get("short") or (m.get("quant") or "").split(",")[0],
             "served_id": m["served_id"], "media": m.get("media"),
             "eta_min": r.get("eta_min"), "env": launch_env(reg, r["id"]),
+            **({"sampling": r["sampling"]} if r.get("sampling") else {}),
             "facts": facts(reg, r["id"]), "why": r.get("why") or {},
         })
     return out
