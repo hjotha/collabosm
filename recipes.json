@@ -1078,16 +1078,19 @@
     "LLAMA_FILE": "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
     "LLAMA_EXTRA_FILES": "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf",
     "LLAMA_SHARD": "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf",
-    "LLAMA_STREAM_VRAM": 0,
-    "LLAMA_CONTEXT": 675840,
+    "LLAMA_STREAM_VRAM": 1,
+    "LLAMA_HF_THREADS": 16,
+    "LLAMA_HF_CHUNK_MB": 8,
+    "LLAMA_HF_DISK_MODE": "background",
+    "LLAMA_CONTEXT": 393216,
     "TIER_S_CTX": 0,
     "TIER_M_CTX": 0,
-    "LLAMA_KV_TYPE": "kvarn4",
-    "LLAMA_SPEC_KV_TYPE": "kvarn4",
+    "LLAMA_KV_TYPE": "q8_0",
+    "LLAMA_SPEC_KV_TYPE": "q8_0",
     "LLAMA_BATCH": 2048,
-    "LLAMA_UBATCH": 256,
-    "LLAMA_MTP_DRAFT": 3,
-    "LLAMA_MTP_DRAFT_L": 3,
+    "LLAMA_UBATCH": 512,
+    "LLAMA_MTP_DRAFT": 2,
+    "LLAMA_MTP_DRAFT_L": 2,
     "LLAMA_MTP_P_MIN": 0.0,
     "LLAMA_REASONING_EFFORT": "xhigh",
     "LLAMA_TEMPERATURE": 1.0,
@@ -1103,24 +1106,24 @@
    },
    "facts": {
     "context": {
-     "v": 675840,
+     "v": 393216,
      "measured": false,
-     "src": "L4, 2026-12-13. BeeLlama c071c1429 allocated 675840 tokens with KVarN4 for target and draft, MTP 3, batch 2048/256. The 2460 s client timeout interrupted prefill at 647936 of 674816 tokens. Near-full decode and the app tunnel were not verified."
+     "src": "L4, 2026-12-15 UTC. BeeLlama c071c1429 allocated 393216 tokens with q8_0 for both caches, MTP 2 and batch/ubatch 2048/512. Tested up to 32768 input tokens using local weights. Full context and cold streaming startup remain unverified."
     },
     "vram_mib": {
-     "v": 21762,
-     "measured": true,
-     "src": "Peak observed on L4. Minimum free VRAM was 802 MiB during the 8192-token run and the partial long prefill."
+     "v": 21490,
+     "measured": false,
+     "src": "L4 estimate from 23034 MiB total minus 1544 MiB minimum free during the 32768-token run. Includes device reservations."
     },
     "prefill_tps": {
-     "v": 565.16,
+     "v": 1408.92,
      "measured": true,
-     "src": "L4 with 8192 uncached tokens in the 675840-token window."
+     "src": "L4, one local /completion run with 32768 uncached code tokens in the 393216-token window."
     },
     "decode_tps": {
-     "v": 38.10,
+     "v": 79.19,
      "measured": true,
-     "src": "L4, 192 tokens generated after 8192 tokens at temperature 1, top-p 0.95 and top-k 20. The separate 53-token code prompt yielded 54.52 tokens/s."
+     "src": "L4, 256 tokens generated after 32768 uncached tokens at temperature 1, top-p 0.95 and top-k 20, seed 787."
     }
    }
   },

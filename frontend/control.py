@@ -1045,7 +1045,8 @@ class Control:
         # runs with the Colab CLI's interpreter, wherever the guide found it (natively,
         # or inside WSL): arguments, not environment, because nothing crosses into WSL
         return self.colab.script_argv("provision.py", ["up", "--session", self.session,
-                                                       "--recipe", recipe["id"]])
+                                                       "--recipe", recipe["id"]],
+                                     state_dir=os.path.abspath(self.state_dir))
 
     def _spawn(self, recipe: dict, high_mem: bool = False):
         if self.fake:

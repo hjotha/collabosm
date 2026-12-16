@@ -158,14 +158,17 @@ class ColabSetup:
     def _wsl(self, cmd: str, timeout: float) -> str:
         return self.runner(["wsl.exe", "-d", self.distro, "--", "bash", "-lc", cmd], timeout)
 
-    def script_argv(self, name: str, args=()) -> list:
+    def script_argv(self, name: str, args=(), *, state_dir: str | None = None) -> list:
         """argv for scripts/<name> under the CLI's interpreter: natively, or inside WSL
         (also the answer before the first probe -- the setup provisioning uses)."""
         path = os.path.join(self.root, "scripts", name)
         with self.lock:
             where, py = self.where, self.py
+        args = list(args)
+        if state_dir is not None:
+            args.extend(["--state-dir", state_dir if where == "native" and py else _wsl_path(state_dir)])
         if where == "native" and py:
-            return ([py, os.path.join(self.root, "scripts", "account_exec.py"), self.account_home, path] if self.account_home else [py, path]) + list(args)
+            return ([py, os.path.join(self.root, "scripts", "account_exec.py"), self.account_home, path] if self.account_home else [py, path]) + args
         return ["wsl.exe", "-d", self.distro, "--", "bash", "-lc",
                 "%s %s %s" % (WSL_PY, shlex.quote(_wsl_path(path)),
                               " ".join(shlex.quote(str(a)) for a in args))]

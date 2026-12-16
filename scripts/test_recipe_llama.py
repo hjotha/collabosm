@@ -1,5 +1,6 @@
 """Verify the recipe preview against the generated INI and llama-server arguments offline."""
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -23,24 +24,96 @@ class LlamaRecipeTests(unittest.TestCase):
         row = next(r for r in recipe.flat(recipe.load()) if r["id"] == "l4/qwen4-35b-iq3xxs")
         self.assertTrue(row["runnable"])
         self.assertEqual(row["served_id"], "qwen4-35b-a3b-iq3xxs")
-        self.assertEqual(row["facts"]["context"]["v"], 675840)
+        self.assertEqual(row["facts"]["context"]["v"], 393216)
         self.assertFalse(row["facts"]["context"]["measured"])
-        self.assertEqual(row["facts"]["vram_mib"]["v"], 21762)
+        self.assertEqual(row["facts"]["vram_mib"]["v"], 21490)
+        self.assertFalse(row["facts"]["vram_mib"]["measured"])
+        self.assertEqual(row["facts"]["prefill_tps"]["v"], 1408.92)
+        self.assertEqual(row["facts"]["decode_tps"]["v"], 79.19)
         self.assertEqual(row["eta_min"], 15)
         env = row["env"]
         self.assertNotIn("LLAMA_UPSTREAM_TAG", env)
         for key, value in {
             "ACCELERATOR": "L4", "SHAPE": "st", "NO_TUNNEL": "0",
-            "BEELLAMA_ZIP": "beellama-l4-qwen4-c071c1429.zip", "LLAMA_CONTEXT": "675840",
-            "LLAMA_KV_TYPE": "kvarn4", "LLAMA_SPEC_KV_TYPE": "kvarn4",
-            "LLAMA_BATCH": "2048", "LLAMA_UBATCH": "256", "LLAMA_STREAM_VRAM": "0",
-            "TIER_S_CTX": "0", "TIER_M_CTX": "0", "LLAMA_MTP_DRAFT": "3",
-            "LLAMA_MTP_DRAFT_L": "3", "LLAMA_MTP_P_MIN": "0.0",
+            "BEELLAMA_ZIP": "beellama-l4-qwen4-c071c1429.zip", "LLAMA_CONTEXT": "393216",
+            "LLAMA_KV_TYPE": "q8_0", "LLAMA_SPEC_KV_TYPE": "q8_0",
+            "LLAMA_BATCH": "2048", "LLAMA_UBATCH": "512", "LLAMA_STREAM_VRAM": "1",
+            "LLAMA_HF_THREADS": "16", "LLAMA_HF_CHUNK_MB": "8", "LLAMA_HF_DISK_MODE": "background",
+            "TIER_S_CTX": "0", "TIER_M_CTX": "0", "LLAMA_MTP_DRAFT": "2",
+            "LLAMA_MTP_DRAFT_L": "2", "LLAMA_MTP_P_MIN": "0.0",
             "LLAMA_REASONING_EFFORT": "xhigh",
         }.items():
             self.assertEqual(env[key], value, key)
         self.assertEqual(env["LLAMA_SHARD"], env["LLAMA_EXTRA_FILES"])
         self.assertEqual(env["MODEL_ID"], row["served_id"])
+
+    def test_qwen4_split_stream_and_cache(self):
+        env = recipe.launch_env(recipe.load(), "l4/qwen4-35b-iq3xxs")
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            for name in provision.KIT:
+                if name.startswith("llama"):
+                    src = (HERE / name).read_text(encoding="utf-8")
+                    (root / name).write_text(src.replace("/content/collabosm-llama", "vm"), encoding="utf-8")
+            server = root / "vm/llama/llama-server"
+            server.parent.mkdir(parents=True)
+            # Inspect the redirects locally without following them to Hugging Face.
+            server.write_text("""#!/usr/bin/env python3
+import http.client, json, sys, urllib.parse
+args = sys.argv[1:]
+routes = []
+if "--model-url" in args:
+    url = urllib.parse.urlsplit(args[args.index("--model-url") + 1])
+    assert url.hostname == "127.0.0.1"
+    for method, path in [("HEAD", url.path), ("GET", url.path.replace("-00001-", "-00002-")), ("GET", "/unknown")]:
+        conn = http.client.HTTPConnection(url.hostname, url.port, timeout=2)
+        conn.request(method, path)
+        response = conn.getresponse()
+        routes.append([response.status, response.getheader("Location")])
+        conn.close()
+with open("launch.json", "w") as out:
+    json.dump([args, routes], out)
+""", encoding="utf-8")
+            server.chmod(0o755)
+            env = dict(os.environ, **env)
+            env.update(MODEL_DIR=str(root / "model"), PORT="8090", KEY_FILE="key", LOG="log")
+            start = [BASH, "-euc", 'source ./llama.sh; llama_start; wait "$!"']
+            install = [BASH, "-euc", 'source ./llama.sh; status() { :; }; ldd() { :; }; llama_install']
+            result = subprocess.run(install, cwd=root, env=env, check=True, capture_output=True, timeout=5)
+            self.assertIn(b"skipping pre-download", result.stdout)
+            model = Path(env["MODEL_DIR"]) / env["LLAMA_FILE"]
+            second = model.with_name(model.name.replace("-00001-", "-00002-"))
+            self.assertFalse(model.exists())
+            self.assertFalse(second.exists())
+            subprocess.run(start, cwd=root, env=env, check=True, timeout=5)
+            args, routes = json.loads((root / "launch.json").read_text())
+            base = f'https://huggingface.co/{env["MODEL_REPO"]}/resolve/{env["MODEL_REVISION"]}/'
+            self.assertEqual(routes, [[307, base + model.name], [307, base + env["LLAMA_SHARD"]], [404, None]])
+            self.assertIn("--hf-stream-vram", args)
+            self.assertNotIn("--shard", args)
+            profile = {
+                "--model": str(model), "--device": "CUDA0", "--ctx-size": "393216",
+                "--batch-size": "2048", "--ubatch-size": "512", "--flash-attn": "on",
+                "--cache-type-k": "q8_0", "--cache-type-v": "q8_0",
+                "--spec-type": "draft-mtp", "--spec-draft-n-max": "2",
+                "--spec-draft-type-k": "q8_0", "--spec-draft-type-v": "q8_0",
+                "--reasoning-effort": "xhigh",
+            }
+            stream = {"--hf-download-threads": "16", "--hf-stream-chunk-mb": "8",
+                      "--hf-stream-disk-mode": "background"}
+            for option, value in (profile | stream).items():
+                self.assertEqual(args[args.index(option) + 1], value, option)
+            model.touch()
+            self.assertNotEqual(subprocess.run(start, cwd=root, env=dict(env, LLAMA_STREAM_VRAM="0"),
+                                               timeout=5).returncode, 0)
+            second.touch()
+            subprocess.run(start, cwd=root, env=env, check=True, timeout=5)
+            args, routes = json.loads((root / "launch.json").read_text())
+            self.assertEqual(routes, [])
+            self.assertNotIn("--hf-stream-vram", args)
+            for option, value in profile.items():
+                self.assertEqual(args[args.index(option) + 1], value, option)
+            self.assertFalse(second.is_symlink())
 
     def test_qwen4_local_build_checked_before_allocation(self):
         env = recipe.launch_env(recipe.load(), "l4/qwen4-35b-iq3xxs")
@@ -54,6 +127,13 @@ class LlamaRecipeTests(unittest.TestCase):
                 provision._beellama_zip(env)
             env["BEELLAMA_ZIP_SHA256"] = hashlib.sha256(b"fixture").hexdigest()
             self.assertEqual(Path(provision._beellama_zip(env)), archive)
+            account_home = str(Path(work) / "account")
+            with patch.dict(os.environ, {"HOME": account_home, "USERPROFILE": account_home}):
+                with self.assertRaises(FileNotFoundError):
+                    provision._beellama_zip(env)
+                self.assertEqual(
+                    Path(provision._beellama_zip(env, str(archive.parent.parent))), archive
+                )
             archive.unlink()
             with self.assertRaises(FileNotFoundError):
                 provision._beellama_zip(env)

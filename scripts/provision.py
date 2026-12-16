@@ -54,7 +54,7 @@ import recipe as registry  # noqa: E402
 # above all -- the kit once shipped without it, and a fresh clone waited 50 paid
 # minutes for a /health that nothing could answer
 KIT = ("api_server.py", "bootstrap.sh", "serve.sh", "strata.sh", "strata_prefetch.py", "maya.sh", "llama.sh",
-       "llama-defaults.env", "status.py", "probe_gpu.py", "mashbox.sh", "media.sh", "media_server.py")
+       "llama-defaults.env", "llama_split.py", "status.py", "probe_gpu.py", "mashbox.sh", "media.sh", "media_server.py")
 
 # Runs on the VM. A re-attached box still has the last run's STATUS and endpoint.json:
 # they go first, so nothing can take the old service for the new one. serve.sh is
@@ -181,7 +181,7 @@ def _minutes(x: float) -> str:
 
 # ---- up ---------------------------------------------------------------------------- #
 
-def _beellama_zip(env: dict) -> str | None:
+def _beellama_zip(env: dict, state_dir: str | None = None) -> str | None:
     """Resolve and verify pinned local builds before requesting a paid GPU."""
     if env.get("ENGINE") != "llama" or env.get("LLAMA_UPSTREAM_TAG"):
         return None
@@ -193,7 +193,8 @@ def _beellama_zip(env: dict) -> str | None:
     if not expected:
         return path if os.path.isfile(path) else None
     if not os.path.isfile(path) and not os.path.isabs(name):
-        path = os.path.join(os.path.expanduser("~"), ".collabosm", "bin", name)
+        state_dir = state_dir or os.path.expanduser("~/.collabosm")
+        path = os.path.join(state_dir, "bin", name)
     with open(path, "rb") as fh:
         if hashlib.file_digest(fh, "sha256").hexdigest() != expected:
             raise ValueError("SHA-256 mismatch for %s" % path)
@@ -243,7 +244,7 @@ def cmd_up(a) -> int:
                E.get("VISION") or "0", E.get("YARN_FACTOR") or "0"))
 
     try:
-        beellama_zip = _beellama_zip(E)
+        beellama_zip = _beellama_zip(E, a.state_dir)
     except (OSError, ValueError) as exc:
         say("!! cannot use BeeLlama package: %s" % exc)
         return 2
@@ -489,6 +490,7 @@ def main(argv: list) -> int:
     up = sub.add_parser("up", help="restore or create the box, then bootstrap and serve the recipe")
     up.add_argument("--recipe", help="recipe id (default $RECIPE, else %s)" % registry.DEFAULT)
     up.add_argument("--session", help="local session name (default $SESSION, else collabosm)")
+    up.add_argument("--state-dir", help="shared app data directory (default ~/.collabosm)")
     dn = sub.add_parser("down", help="stop the session")
     dn.add_argument("--session", help="default $SESSION, else collabosm")
     dn.add_argument("--endpoint", help="the session's endpoint, to put back a dropped record first")

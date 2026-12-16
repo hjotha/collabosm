@@ -500,26 +500,35 @@ llama_start() {
 
 llama_single_profile_start() {
   local bin model_path="$MODEL_DIR/$LLAMA_FILE" runtime=/content/collabosm-llama/llama second
-  local -a args=()
+  local -a args=() launcher=()
   LLAMA_PROC='collabosm-llama/llama.*/llama-server'
   if [ -n "${LLAMA_UPSTREAM_TAG:-}" ]; then
     runtime="/content/collabosm-llama/upstream-$LLAMA_UPSTREAM_TAG"
     LLAMA_PROC='collabosm-llama/upstream-.*/llama-server'
   fi
   bin=$(find "$runtime" -maxdepth 4 -type f -name llama-server -print -quit)
-  [ -n "$bin" ] && [ -f "$model_path" ] || return 1
-  if [ -n "${LLAMA_SHARD:-}" ]; then
-    [ -f "$MODEL_DIR/$LLAMA_SHARD" ] || return 1
-    if [ -n "${LLAMA_UPSTREAM_TAG:-}" ]; then
+  [ -n "$bin" ] || return 1
+  if [ -n "${LLAMA_UPSTREAM_TAG:-}" ]; then
+    [ -f "$model_path" ] || return 1
+    if [ -n "${LLAMA_SHARD:-}" ]; then
+      [ -f "$MODEL_DIR/$LLAMA_SHARD" ] || return 1
       args+=(--shard "$MODEL_DIR/$LLAMA_SHARD")
-    else
-      # BeeLlama discovers the n-gram shard by its numbered GGUF filename.
-      [[ "$model_path" == *-00001-of-00002.gguf ]] || return 1
-      second="${model_path%-00001-of-00002.gguf}-00002-of-00002.gguf"
-      [ "$second" -ef "$MODEL_DIR/$LLAMA_SHARD" ] ||
-        ln -srT -- "$MODEL_DIR/$LLAMA_SHARD" "$second" || return 1
-      args+=(--kvarn-window-chunk 4096 --reasoning-preserve)
     fi
+  else
+    # BeeLlama numbers both parts locally. Older installs kept the second
+    # under ngram/ and linked it, while streaming writes the numbered pair.
+    [[ "$model_path" == *-00001-of-00002.gguf ]] || return 1
+    second="${model_path%-00001-of-00002.gguf}-00002-of-00002.gguf"
+    if [ ! -f "$second" ] && [ -f "$MODEL_DIR/$LLAMA_SHARD" ]; then
+      ln -srT -- "$MODEL_DIR/$LLAMA_SHARD" "$second" || return 1
+    fi
+    if [ ! -f "$model_path" ] || [ ! -f "$second" ]; then
+      [ "${LLAMA_STREAM_VRAM:-0}" = "1" ] || return 1
+      launcher=(python3 "$(dirname -- "${BASH_SOURCE[0]}")/llama_split.py")
+      args+=(--hf-stream-vram --hf-download-threads "${LLAMA_HF_THREADS:-16}"
+        --hf-stream-chunk-mb "${LLAMA_HF_CHUNK_MB:-8}" --hf-stream-disk-mode "${LLAMA_HF_DISK_MODE:-background}")
+    fi
+    args+=(--kvarn-window-chunk 4096 --reasoning-preserve)
   fi
   if [ "${LLAMA_MTP_DRAFT:-0}" -gt 0 ]; then
     args+=(--spec-type draft-mtp --spec-draft-n-max "$LLAMA_MTP_DRAFT"
@@ -534,7 +543,7 @@ llama_single_profile_start() {
       --repeat-penalty "$LLAMA_REPEAT_PENALTY")
   fi
   llama_library_path "$bin" "$runtime" || return 1
-  nohup "$bin" --model "$model_path" "${args[@]}" --alias "$MODEL_ID" \
+  nohup "${launcher[@]}" "$bin" --model "$model_path" "${args[@]}" --alias "$MODEL_ID" \
     --ctx-size "$LLAMA_CONTEXT" --parallel 1 --fit off --flash-attn on \
     --device CUDA0 --gpu-layers 99 --cache-type-k "$LLAMA_KV_TYPE" --cache-type-v "$LLAMA_KV_TYPE" \
     --batch-size "$LLAMA_BATCH" --ubatch-size "$LLAMA_UBATCH" --cache-ram 0 \
